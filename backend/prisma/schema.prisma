@@ -1,0 +1,320 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username          String               @db.VarChar(50)
+  email             String               @unique @db.VarChar(255)
+  firstName         String               @map("first_name") @db.VarChar(100)
+  lastName          String               @map("last_name") @db.VarChar(100)
+  passwordHash      String               @map("password_hash")
+  status            String               @default("active") @db.VarChar(20)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
+  createdOrganizations Organization[]    @relation("OrganizationCreator")
+  memberships       OrganizationMember[]
+  sentInvitations   OrganizationInvitation[] @relation("InvitationSender")
+  auditEvents       OrganizationAuditLog[] @relation("AuditActor")
+  createdTransactions Transaction[] @relation("TransactionCreator")
+  createdImportBatches TransactionImportBatch[] @relation("ImportBatchCreator")
+  transactionRevisions TransactionRevision[] @relation("TransactionRevisionActor")
+
+  @@map("users")
+}
+
+model Organization {
+  id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String               @db.VarChar(255)
+  slug        String               @unique @db.VarChar(255)
+  status      String               @default("active") @db.VarChar(20)
+  createdBy   String               @map("created_by") @db.Uuid
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
+  creator     User                 @relation("OrganizationCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  members     OrganizationMember[]
+  invitations OrganizationInvitation[]
+  auditLogs   OrganizationAuditLog[]
+  accounts    Account[]
+  transactions Transaction[]
+  categories Category[]
+  transactionTags TransactionTag[]
+  transactionImportBatches TransactionImportBatch[]
+
+  @@index([createdBy], map: "idx_organizations_created_by")
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  role           String       @db.VarChar(20)
+  status         String       @default("active") @db.VarChar(20)
+  joinedAt       DateTime     @default(now()) @map("joined_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId], map: "unique_user_organization")
+  @@index([userId], map: "idx_org_members_user_id")
+  @@index([organizationId], map: "idx_org_members_organization_id")
+  @@index([role], map: "idx_org_members_role")
+  @@map("organization_members")
+}
+
+model OrganizationInvitation {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  email          String       @db.VarChar(255)
+  role           String       @db.VarChar(50)
+  token          String       @unique @db.VarChar(255)
+  status         String       @default("PENDING") @db.VarChar(30)
+  invitedBy      String       @map("invited_by") @db.Uuid
+  expiresAt      DateTime     @map("expires_at") @db.Timestamp(6)
+  acceptedAt     DateTime?    @map("accepted_at") @db.Timestamp(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamp(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sender         User         @relation("InvitationSender", fields: [invitedBy], references: [id], onDelete: Restrict)
+
+  @@index([organizationId], map: "idx_org_invites_organization")
+  @@index([email], map: "idx_org_invites_email")
+  @@map("organization_invites")
+}
+
+model OrganizationAuditLog {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String?      @map("organization_id") @db.Uuid
+  userId         String?      @map("user_id") @db.Uuid
+  action         String       @db.VarChar(100)
+  entityType     String?      @map("entity_type") @db.VarChar(100)
+  entityId       String?      @map("entity_id") @db.Uuid
+  description    String?
+  metadata       Json?        @default("{}") @db.JsonB
+  ipAddress      String?      @map("ip_address") @db.VarChar(45)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamp(6)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  actor          User?         @relation("AuditActor", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId], map: "idx_audit_logs_organization")
+  @@index([userId], map: "idx_audit_logs_user")
+  @@index([createdAt(sort: Desc)], map: "idx_audit_logs_created_at")
+  @@index([action], map: "idx_audit_logs_action")
+  @@map("audit_logs")
+}
+
+enum AccountType {
+  CHECKING
+  SAVINGS
+  CASH
+  CREDIT_CARD
+  INVESTMENT
+  LOAN
+  OTHER
+
+  @@map("account_type")
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+  CLOSED
+
+  @@map("account_status")
+}
+
+model Account {
+  id                   String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId       String           @map("organization_id") @db.Uuid
+  accountType          AccountType      @map("account_type")
+  name                 String           @db.VarChar(120)
+  institutionName      String?          @map("institution_name") @db.VarChar(120)
+  accountNumberMasked  String?          @map("account_number_masked") @db.VarChar(32)
+  currency             String           @default("INR") @db.Char(3)
+  status               AccountStatus    @default(ACTIVE)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  organization         Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  balances             AccountBalance[]
+  transactions         Transaction[] @relation("AccountTransactions")
+  transactionImportBatches TransactionImportBatch[] @relation("AccountImportBatches")
+
+  @@unique([organizationId, id], map: "unique_accounts_organization_id_id")
+  @@index([organizationId, status, createdAt(sort: Desc)], map: "idx_accounts_org_status_created")
+  @@map("accounts")
+}
+
+model AccountBalance {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId         String   @map("account_id") @db.Uuid
+  balance           Decimal  @db.Decimal(20, 4)
+  availableBalance  Decimal? @map("available_balance") @db.Decimal(20, 4)
+  recordedAt        DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  source            String   @default("manual") @db.VarChar(40)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  account           Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, recordedAt(sort: Desc)], map: "idx_account_balances_account_recorded")
+  @@map("account_balances")
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+  @@map("transaction_type")
+}
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  @@map("transaction_status")
+}
+enum TransactionSource {
+  MANUAL
+  CSV
+  API
+  @@map("transaction_source")
+}
+enum CategoryType {
+  INCOME
+  EXPENSE
+  @@map("category_type")
+}
+enum TransferDirection {
+  OUTGOING
+  INCOMING
+  @@map("transfer_direction")
+}
+enum ImportStatus {
+  PROCESSING
+  COMPLETED
+  COMPLETED_WITH_ERRORS
+  FAILED
+  @@map("transaction_import_status")
+}
+
+model Category {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(80)
+  type           CategoryType
+  description    String?      @db.VarChar(500)
+  color          String?      @db.VarChar(20)
+  icon           String?      @db.VarChar(50)
+  isDefault      Boolean      @default(false) @map("is_default")
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  transactions   Transaction[]
+  @@unique([organizationId, id], map: "unique_categories_organization_id_id")
+  @@unique([organizationId, type, name], map: "unique_categories_org_type_name")
+  @@index([organizationId, type, isActive], map: "idx_categories_org_type_active")
+  @@map("categories")
+}
+
+model TransactionTag {
+  id             String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String                       @map("organization_id") @db.Uuid
+  name           String                       @db.VarChar(50)
+  createdAt      DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization                 @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  assignments    TransactionTagAssignment[]
+  @@unique([organizationId, id], map: "unique_transaction_tags_organization_id_id")
+  @@unique([organizationId, name], map: "unique_transaction_tags_org_name")
+  @@map("transaction_tags")
+}
+
+model TransactionImportBatch {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  accountId      String       @map("account_id") @db.Uuid
+  fileName       String       @map("file_name") @db.VarChar(255)
+  totalRows      Int          @default(0) @map("total_rows")
+  successfulRows Int          @default(0) @map("successful_rows")
+  failedRows     Int          @default(0) @map("failed_rows")
+  duplicateRows  Int          @default(0) @map("duplicate_rows")
+  status         ImportStatus @default(PROCESSING)
+  rowErrors      Json         @default("[]") @map("row_errors") @db.JsonB
+  createdBy      String       @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account        Account      @relation("AccountImportBatches", fields: [organizationId, accountId], references: [organizationId, id], onDelete: Restrict)
+  creator        User         @relation("ImportBatchCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  transactions   Transaction[]
+  @@unique([organizationId, id], map: "unique_import_batches_organization_id_id")
+  @@index([organizationId, createdAt(sort: Desc)], map: "idx_import_batches_org_created")
+  @@map("transaction_import_batches")
+}
+
+model Transaction {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId  String               @map("organization_id") @db.Uuid
+  accountId       String               @map("account_id") @db.Uuid
+  categoryId      String?              @map("category_id") @db.Uuid
+  importBatchId   String?              @map("import_batch_id") @db.Uuid
+  transferGroupId String?              @map("transfer_group_id") @db.Uuid
+  transferDirection TransferDirection? @map("transfer_direction")
+  amount          Decimal              @db.Decimal(20, 4)
+  currency        String               @db.Char(3)
+  transactionType TransactionType      @map("transaction_type")
+  merchant        String?              @db.VarChar(160)
+  description     String?              @db.VarChar(1000)
+  transactionDate DateTime             @map("transaction_date") @db.Timestamptz(6)
+  source          TransactionSource    @default(MANUAL)
+  status          TransactionStatus    @default(COMPLETED)
+  referenceNumber String?              @map("reference_number") @db.VarChar(120)
+  createdBy       String               @map("created_by") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
+  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account         Account              @relation("AccountTransactions", fields: [organizationId, accountId], references: [organizationId, id], onDelete: Restrict)
+  category        Category?            @relation(fields: [organizationId, categoryId], references: [organizationId, id], onDelete: Restrict)
+  importBatch     TransactionImportBatch? @relation(fields: [organizationId, importBatchId], references: [organizationId, id], onDelete: Restrict)
+  creator         User                 @relation("TransactionCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  tagAssignments  TransactionTagAssignment[]
+  revisions       TransactionRevision[]
+  @@unique([organizationId, id], map: "unique_transactions_organization_id_id")
+  @@index([organizationId, transactionDate(sort: Desc), id], map: "idx_transactions_org_date")
+  @@index([organizationId, accountId, transactionDate(sort: Desc)], map: "idx_transactions_org_account_date")
+  @@index([organizationId, transactionType, status], map: "idx_transactions_org_type_status")
+  @@index([categoryId], map: "idx_transactions_category")
+  @@index([transferGroupId], map: "idx_transactions_transfer_group")
+  @@index([importBatchId], map: "idx_transactions_import_batch")
+  @@map("transactions")
+}
+
+model TransactionTagAssignment {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  transactionId  String         @map("transaction_id") @db.Uuid
+  tagId          String         @map("tag_id") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  transaction    Transaction   @relation(fields: [organizationId, transactionId], references: [organizationId, id], onDelete: Cascade)
+  tag            TransactionTag @relation(fields: [organizationId, tagId], references: [organizationId, id], onDelete: Restrict)
+  @@unique([organizationId, transactionId, tagId], map: "unique_transaction_tag_assignment")
+  @@index([organizationId, tagId], map: "idx_tag_assignments_org_tag")
+  @@map("transaction_tag_assignments")
+}
+
+model TransactionRevision {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  transactionId  String      @map("transaction_id") @db.Uuid
+  changedBy      String      @map("changed_by") @db.Uuid
+  previousData   Json        @map("previous_data") @db.JsonB
+  newData        Json        @map("new_data") @db.JsonB
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  transaction    Transaction @relation(fields: [organizationId, transactionId], references: [organizationId, id], onDelete: Cascade)
+  actor          User        @relation("TransactionRevisionActor", fields: [changedBy], references: [id], onDelete: Restrict)
+  @@index([organizationId, transactionId, createdAt(sort: Desc)], map: "idx_transaction_revisions_org_transaction")
+  @@map("transaction_revisions")
+}
