@@ -7,6 +7,11 @@ import { AccountForm } from '../components/AccountForm'
 import type { Account, AccountInput, Balance } from '../types/accounts.types'
 
 const money = (value: string, currency: string) => `${currency} ${value}`
+function maskAccountNumber(value: string | null | undefined) {
+  if (!value) return ''
+  const compact = value.replace(/\s+/g, '')
+  return compact.length <= 4 ? `•••• ${compact}` : `•••• ${compact.slice(-4)}`
+}
 
 export function AccountDetailsPage() {
   const { accessToken } = useAuth()
@@ -57,7 +62,7 @@ export function AccountDetailsPage() {
   if (loading) return <section className="accounts-page"><div className="org-panel account-state" role="status" aria-busy="true">Loading account…</div></section>
   if (!account) return <section className="accounts-page"><p className="org-message org-error" role="alert">{error || 'Account not found.'}</p><Link to="/accounts" className="secondary-button">Back to accounts</Link></section>
   return <section className="accounts-page"><div className="account-back"><Link to={`/accounts?organizationId=${organizationId}`}>← Accounts</Link></div>
-    <header className="page-heading account-heading"><div><span className="eyebrow">ACCOUNT DETAILS</span><h1>{account.name}</h1><p>{account.institution_name || 'No institution'} · {account.currency}{account.account_number_masked ? ` · ${account.account_number_masked}` : ''}</p></div><div className="account-detail-actions"><span className={`account-status status-${account.status.toLowerCase()}`}>{account.status.toLowerCase()}</span>{organizations.find((org) => org.id === organizationId)?.role !== 'member' && <><button className="secondary-button" onClick={() => setEditing((value) => !value)}>{editing ? 'Cancel edit' : 'Edit account'}</button>{account.status === 'ACTIVE' && <button className="danger-button" onClick={() => void deactivate()} disabled={busy}>Deactivate</button>}</>}</div></header>
+    <header className="page-heading account-heading"><div><span className="eyebrow">ACCOUNT DETAILS</span><h1>{account.name}</h1><p>{account.institution_name || 'No institution'} · {account.currency}{account.account_number_masked ? ` · ${maskAccountNumber(account.account_number_masked)}` : ''}</p></div><div className="account-detail-actions"><span className={`account-status status-${account.status.toLowerCase()}`}>{account.status.toLowerCase()}</span>{organizations.find((org) => org.id === organizationId)?.role !== 'member' && <><button className="secondary-button" onClick={() => setEditing((value) => !value)}>{editing ? 'Cancel edit' : 'Edit account'}</button>{account.status === 'ACTIVE' && <button className="danger-button" onClick={() => void deactivate()} disabled={busy}>Deactivate</button>}</>}</div></header>
     {error && <p className="org-message org-error" role="alert">{error}</p>}{notice && <p className="org-message org-success" role="status">{notice}</p>}
     {editing && <section className="org-panel account-edit-panel"><h2>Edit account</h2><AccountForm initial={account} busy={busy} onSubmit={(input) => void save(input)} onCancel={() => setEditing(false)} /></section>}
     <div className="account-detail-grid"><section className="org-panel account-current"><span className="eyebrow">CURRENT BALANCE</span><strong>{history[0] ? money(history[0].balance, account.currency) : 'No balance recorded'}</strong><p>{history[0] ? `As of ${new Date(history[0].recorded_at).toLocaleString()}` : 'Record a snapshot to see a current balance.'}</p></section>

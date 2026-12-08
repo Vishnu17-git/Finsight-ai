@@ -8,7 +8,7 @@ export const createAccountSchema = z.object({
   name: z.string().trim().min(1).max(120),
   accountType: z.enum(['CHECKING', 'SAVINGS', 'CASH', 'CREDIT_CARD', 'INVESTMENT', 'LOAN', 'OTHER']),
   institutionName: z.string().trim().max(120).nullable().optional(),
-  accountNumberMasked: z.string().trim().max(32).regex(/^(?=.*[*•xX])[0-9*•xX -]+$/, 'Store only a masked account number.').nullable().optional(),
+  accountNumberMasked: z.string().trim().max(32).regex(/^[0-9*•xX -]+$/, 'Account number may contain only digits, spaces, hyphens, or mask characters.').nullable().optional(),
   currency: currency.default('INR'),
 })
 export const updateAccountSchema = createAccountSchema.partial().refine((value) => Object.keys(value).length > 0, 'At least one field must be provided.')

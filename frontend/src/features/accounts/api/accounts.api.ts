@@ -1,7 +1,7 @@
 import type { Account, AccountInput, Balance, Page } from '../types/accounts.types'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1'
-type Result<T> = { success: boolean; data?: T; error?: { message?: string } }
+type Result<T> = { success: boolean; data?: T; error?: { message?: string; details?: Array<{ path?: string; message?: string }> } }
 
 async function request<T>(path: string, token: string, organizationId: string, method = 'GET', body?: unknown): Promise<T> {
   const separator = path.includes('?') ? '&' : '?'
@@ -11,7 +11,10 @@ async function request<T>(path: string, token: string, organizationId: string, m
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
   const result = response.status === 204 ? null : await response.json() as Result<T>
-  if (!response.ok || (result && (!result.success || result.data === undefined))) throw new Error(result?.error?.message ?? 'Request could not be completed.')
+  if (!response.ok || (result && (!result.success || result.data === undefined))) {
+    const detail = result?.error?.details?.map((d) => d.message).filter(Boolean).join(' ')
+    throw new Error(detail || result?.error?.message || 'Request could not be completed.')
+  }
   return result ? result.data as T : undefined as T
 }
 

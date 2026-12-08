@@ -58,3 +58,4 @@ export async function recordBalance(organizationId: string, accountId: string, u
   if (!result) throw notFound()
   return result
 }
+

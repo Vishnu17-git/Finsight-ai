@@ -35,7 +35,43 @@ export async function get(organizationId: string, accountId: string) {
   return result.rows[0]
 }
 
+async function hasAccountTypeIdColumn() {
+  const res = await database.query<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'accounts' AND column_name = 'account_type_id'
+     ) AS exists`,
+  )
+  return Boolean(res.rows[0]?.exists)
+}
+
+async function resolveAccountTypeId(accountType: string) {
+  const existing = await database.query<{ id: string }>(
+    `SELECT id FROM account_types WHERE UPPER(name) = UPPER($1) LIMIT 1`,
+    [accountType],
+  )
+  if (existing.rows[0]?.id) return existing.rows[0].id
+  const inserted = await database.query<{ id: string }>(
+    `INSERT INTO account_types (name) VALUES ($1)
+     ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+     RETURNING id`,
+    [accountType],
+  )
+  const id = inserted.rows[0]?.id
+  if (!id) throw new Error('Unable to resolve account type.')
+  return id
+}
+
 export async function create(organizationId: string, input: AccountInput) {
+  if (await hasAccountTypeIdColumn()) {
+    const accountTypeId = await resolveAccountTypeId(input.accountType)
+    const result = await database.query(
+      `INSERT INTO accounts (organization_id, account_type_id, account_type, name, institution_name, account_number_masked, currency)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, organization_id, account_type, name, institution_name, account_number_masked, currency, status, created_at, updated_at`,
+      [organizationId, accountTypeId, input.accountType, input.name, input.institutionName ?? null, input.accountNumberMasked ?? null, input.currency ?? 'INR'],
+    )
+    return result.rows[0]
+  }
   const result = await database.query(
     `INSERT INTO accounts (organization_id, account_type, name, institution_name, account_number_masked, currency)
      VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, organization_id, account_type, name, institution_name, account_number_masked, currency, status, created_at, updated_at`,
@@ -49,6 +85,11 @@ export async function update(organizationId: string, accountId: string, input: P
   const values: unknown[] = [organizationId, accountId]
   const sets: string[] = []
   for (const [key, column] of fields) if (input[key] !== undefined) { values.push(input[key]); sets.push(`${column} = $${values.length}`) }
+  if (input.accountType !== undefined && await hasAccountTypeIdColumn()) {
+    const accountTypeId = await resolveAccountTypeId(input.accountType)
+    values.push(accountTypeId)
+    sets.push(`account_type_id = $${values.length}`)
+  }
   sets.push('updated_at = NOW()')
   const result = await database.query(
     `UPDATE accounts SET ${sets.join(', ')} WHERE organization_id = $1 AND id = $2
